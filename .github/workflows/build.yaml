@@ -213,8 +213,14 @@ jobs:
 
       - name: The repository's visibility and licence
         id: repo
+        # Asked as this run, with its read-only token, for this step alone:
+        # an unauthenticated ask shares the runner's address-wide limit and
+        # was refused (403) mid-batch.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsS "https://api.github.com/repos/${REPOSITORY}" > repo.json
+          curl -fsS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPOSITORY}" > repo.json
           echo "private=$(jq -r .private repo.json)" >> "$GITHUB_OUTPUT"
           echo "licence=$(jq -r '.license.spdx_id // ""' repo.json)" >> "$GITHUB_OUTPUT"
 
