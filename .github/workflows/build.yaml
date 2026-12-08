@@ -523,8 +523,14 @@ jobs:
             gcloud auth configure-docker "${IMAGE}" --quiet  # verified, Phase 2
           fi
           ref="${IMAGE}:${TAG}"
-          docker tag candidate:local "$ref" && docker push "$ref"
+          docker tag candidate:local "$ref"
+          # The registry's answer is kept: a refused push is handed back with
+          # its last line (the hand-back's blocked `push` finding).
+          docker push "$ref" 2>&1 | tee push.log; [ "${PIPESTATUS[0]}" -eq 0 ]
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$ref" | cut -d@ -f2)"
+          # Only a digest of its form goes on. Without one the step fails,
+          # and no later step reads an empty digest as an image.
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the push gave no digest"; exit 1; }
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       - name: Provenance and metadata, signed with the platform's KMS key
@@ -593,9 +599,10 @@ jobs:
           cosign attest --yes --tlog-upload=false --new-bundle-format \
             --key "${KMS_KEY}" --type vuln --predicate vuln.json "$image"
 
-      # From here the steps run even when one above failed (the attestations,
-      # say): the platform then refuses the build, naming what it could not
-      # read, rather than holding the version as building.
+      # From here the steps run even when one above failed (the push or the
+      # attestations, say): the hand-back then carries a blocked finding
+      # saying so, and the platform refuses the build at once rather than
+      # holding the version as building.
       - name: Findings, one per check, under plan Q4's policy
         # Ruling 266: every finding is the publisher's to act on and says
         # what to do; the base image's packages are the platform's. Ruling
@@ -912,8 +919,34 @@ jobs:
           TOKEN: ${{ steps.oidc.outputs.token }}
           INTAKE_NONCE: ${{ inputs.intake_nonce }}
           DIGEST: ${{ steps.push.outputs.digest }}
+          PUSHED: ${{ steps.push.outcome }}
+          BUILT: ${{ needs.build.result }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           url="${INTAKE_URL/\{build_id\}/${BUILD_ID}}"
+          # The findings as the step above wrote them; none where it wrote no
+          # list.
+          jq -e 'type == "array"' findings.json >/dev/null 2>&1 || echo '[]' > findings.json
+          blocked() {  # check, short line, full text
+            jq --arg check "$1" --arg short "$2" --arg full "$3" \
+              '. + [{check: $check, severity: "BUILD_FINDING_SEVERITY_BLOCKED",
+                     detail: ((if $full == "" then $short else $short + "\n" + $full end)[:2000])}]' \
+              findings.json > findings.next && mv findings.next findings.json
+          }
+          # A failed step, or no image pushed, goes back as a failed build.
+          # RecordBuildResults takes an empty digest only beside a blocked
+          # finding saying why, and refuses the build on it at once, so the
+          # tag can be published again; with an empty digest alone it answers
+          # 422 and the build waits as building until ruling 263 expires it
+          # (run 48111827279: GHCR answered the push `unknown blob`).
+          if [ "${PUSHED}" = "failure" ]; then
+            blocked push "the image was not pushed to the registry: publish the tag again" \
+              "$(tail -n 1 push.log 2>/dev/null || true)"
+          fi
+          if { [ "${JOB_STATUS}" != "success" ] || [ "${BUILT}" != "success" ] || [ -z "${DIGEST}" ]; } \
+             && ! jq -e 'any(.[]; .severity == "BUILD_FINDING_SEVERITY_BLOCKED")' findings.json >/dev/null; then
+            blocked builder "a step of the build failed (see the build log): publish the tag again" ""
+          fi
           jq -n --arg build_id "${BUILD_ID}" --arg intake_nonce "${INTAKE_NONCE}" \
             --arg image_digest "${DIGEST}" --slurpfile findings findings.json \
             '{build_id: $build_id, intake_nonce: $intake_nonce, image_digest: $image_digest,

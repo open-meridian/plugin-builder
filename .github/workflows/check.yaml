@@ -1,0 +1,27 @@
+# The builder's workflow held to its tests (tests/): the signing job's push
+# and hand-back run as written, with docker and curl stubbed. It never
+# dispatches a build, reaches the signing key or calls the platform.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: The push and the hand-back
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install --quiet --require-hashes -r tests/requirements.txt
+          "${RUNNER_TEMP}/venv/bin/python" -I tests/test_the_hand_back.py
