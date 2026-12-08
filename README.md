@@ -20,7 +20,7 @@ gh workflow run build.yaml -R open-meridian/plugin-builder --ref main -f smoke_t
 
 ## Tests
 
-`tests/` runs the signing job's push and hand-back as the workflow writes them, with docker and curl stubbed; the `check` workflow runs them on every pull request. Locally, with PyYAML, bash and jq: `python3 tests/test_the_hand_back.py`.
+`tests/` runs the signing job's push and its report to the platform as the workflow writes them, with docker and curl stubbed; the `check` workflow runs them on every pull request. Locally, with PyYAML, bash and jq: `python3 tests/test_the_hand_back.py`.
 
 ## Licence
 

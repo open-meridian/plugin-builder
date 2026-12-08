@@ -937,7 +937,7 @@ jobs:
           # RecordBuildResults takes an empty digest only beside a blocked
           # finding saying why, and refuses the build on it at once, so the
           # tag can be published again; with an empty digest alone it answers
-          # 422 and the build waits as building until ruling 263 expires it
+          # 422 and the build waits as building until the hand-back limit expires it
           # (run 48111827279: GHCR answered the push `unknown blob`).
           if [ "${PUSHED}" = "failure" ]; then
             blocked push "the image was not pushed to the registry: publish the tag again" \
